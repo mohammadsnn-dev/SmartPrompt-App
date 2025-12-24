@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Professional Teleprompter</title>
+    <!-- Tailwind for Layout Structure Only -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* -----------------------------------------------------------
+           css/style.css - Styles as requested
+           ----------------------------------------------------------- */
+        :root {
+            --bg-color: #000000;
+            --text-color: #ffffff;
+            --highlight-color: #ffff00; /* Yellow */
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden; /* Prevent body scroll, we handle internal scroll */
+            height: 100vh;
+        }
+
+        /* Container for the whole app */
+        #app-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Camera Video Background Layer */
+        #camera-feed {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            z-index: 0;
+            display: none; /* Hidden by default */
+            opacity: 0.5; /* Slight dim to make text readable */
+        }
+
+        /* The Scrolling Text Area */
+        #teleprompter-view {
+            position: relative;
+            width: 90%;
+            height: 100vh;
+            overflow-y: hidden; /* Script controls scrolling */
+            z-index: 10;
+            padding-top: 45vh; /* Start text in middle */
+            padding-bottom: 50vh;
+            box-sizing: border-box;
+            text-align: center; /* Default align */
+        }
+
+        #scriptText {
+            font-size: 40px;
+            line-height: 1.5;
+            white-space: pre-wrap;
+            transition: transform 0.3s;
+        }
+
+        /* Highlighting Logic */
+        .word {
+            display: inline-block;
+            padding: 0 2px;
+        }
+        .active-word {
+            color: var(--highlight-color);
+            text-shadow: 0 0 5px rgba(255, 255, 0, 0.5);
+        }
+
+        /* Mirroring Classes */
+        .mirror-horizontal {
+            transform: scaleX(-1);
+        }
+        .mirror-vertical {
+            transform: scaleY(-1);
+        }
+        .mirror-both {
+            transform: scale(-1, -1);
+        }
+
+        /* Reading Guide (The red arrow/line) */
+        #reading-guide {
+            position: absolute;
+            top: 45%; /* Slightly above center */
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: rgba(255, 0, 0, 0.3); /* Subtle guide */
+            z-index: 5;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+        }
+        #reading-guide::before, #reading-guide::after {
+            content: '▶';
+            color: red;
+            font-size: 20px;
+            margin: 0 10px;
+        }
+        #reading-guide::after { content: '◀'; }
+
+        /* Timer Overlay */
+        #countdown-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            font-size: 150px;
+            font-weight: bold;
+            color: var(--highlight-color);
+            z-index: 100;
+        }
+
+        /* UI Controls (Floating Sidebar) */
+        #ui-layer {
+            position: absolute;
+            top: 10px;
+            right: 10px; /* Default RTL, will change based on lang */
+            width: 300px;
+            background: rgba(20, 20, 20, 0.9);
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 15px;
+            z-index: 50;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-height: 90vh;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+        }
+
+        .minimized #ui-layer-content {
+            display: none;
+        }
+
+        .control-group {
+            border-bottom: 1px solid #444;
+            padding-bottom: 10px;
+            margin-bottom: 10px;
+        }
+        .control-group h4 {
+            margin: 0 0 5px 0;
+            font-size: 14px;
+            color: #aaa;
+            text-transform: uppercase;
+        }
+
+        button {
+            background: #333;
+            color: white;
+            border: 1px solid #555;
+            padding: 8px;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 2px;
+        }
+        button:hover { background: #555; }
+        button.active { background: #007bff; border-color: #0056b3; }
+        
+        input[type="range"] { width: 100%; }
+        
+        /* Language Specific Directions */
+        .rtl { direction: rtl; }
+        .ltr { direction: ltr; }
+
+    </style>
+</head>
+<body class="rtl">
+
+    <!-- 1. The Structure -->
+    <div id="app-container">
+        <!-- Camera Video -->
+        <video id="camera-feed" autoplay muted playsinline></video>
+
+        <!-- Reading Guide Indicator -->
+        <div id="reading-guide"></div>
+
+        <!-- Timer -->
+        <div id="countdown-overlay">3</div>
+
+        <!-- Teleprompter Text Area -->
+        <div id="teleprompter-view">
+            <div id="scriptText">أهلاً بك في نظام التليبرامبتر الذكي.
+هذا النص تجريبي لاختبار حركة النصوص.
+يمكنك تغيير اللغة من الإعدادات.
+يدعم النظام اللغة العربية، الفارسية، والإنجليزية.
+تحدث الآن ليتحرك النص بصوتك!</div>
+        </div>
+
+        <!-- UI Controls Sidebar -->
+        <div id="ui-layer">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <h3 class="text-lg font-bold">الإعدادات</h3>
+                <button id="toggle-ui" class="text-xs">_</button>
+            </div>
+            
+            <div id="ui-layer-content">
+                <!-- Language -->
+                <div class="control-group">
+                    <h4>Language / اللغة</h4>
+                    <select id="lang-select" class="w-full bg-gray-800 p-2 rounded">
+                        <option value="ar" selected>العربية</option>
+                        <option value="fa">فارسی</option>
+                        <option value="en">English</option>
+                    </select>
+                </div>
+
+                <!-- Playback -->
+                <div class="control-group">
+                    <h4>التحكم (Playback)</h4>
+                    <div class="flex gap-2">
+                        <button id="btn-play" class="flex-1"><i class="fas fa-play"></i> ابدأ</button>
+                        <button id="btn-stop" class="flex-1"><i class="fas fa-stop"></i> إيقاف</button>
+                    </div>
+                    <button id="btn-reset" class="w-full mt-2 bg-red-900 hover:bg-red-700"><i class="fas fa-redo"></i> إعادة من البداية</button>
+                    <label class="flex items-center mt-2">
+                        <input type="checkbox" id="chk-smart-voice" class="mr-2">
+                        <span class="text-sm">التمرير الصوتي الذكي (Voice Track)</span>
+                    </label>
+                </div>
+
+                <!-- Speed -->
+                <div class="control-group">
+                    <h4>السرعة (Speed)</h4>
+                    <input type="range" id="speed-slider" min="0" max="10" step="0.5" value="2">
+                </div>
+
+                <!-- Text Size -->
+                <div class="control-group">
+                    <h4>حجم النص (Size)</h4>
+                    <div class="flex items-center gap-2">
+                        <button id="btn-font-minus">-</button>
+                        <input type="number" id="font-size-input" value="40" class="w-16 bg-gray-800 p-1 text-center">
+                        <button id="btn-font-plus">+</button>
+                    </div>
+                    <input type="range" id="font-slider" min="20" max="150" value="40" class="mt-2">
+                </div>
+
+                <!-- Camera -->
+                <div class="control-group">
+                    <h4>الكاميرا (Camera)</h4>
+                    <button id="btn-toggle-cam" class="w-full mb-2">تشغيل الكاميرا</button>
+                    <button id="btn-flip-cam" class="w-full" disabled>تبديل (أمامية/خلفية)</button>
+                </div>
+
+                <!-- Mirror -->
+                <div class="control-group">
+                    <h4>المرآة (Mirror)</h4>
+                    <div class="flex gap-2">
+                        <button id="btn-mirror-x" class="flex-1">↔ أفقي</button>
+                        <button id="btn-mirror-y" class="flex-1">↕ عمودي</button>
+                    </div>
+                </div>
+
+                 <!-- UI Utils -->
+                 <div class="control-group">
+                    <h4>تنسيق (Format)</h4>
+                    <div class="flex gap-1 mb-2">
+                        <button onclick="document.getElementById('scriptText').style.textAlign='right'">R</button>
+                        <button onclick="document.getElementById('scriptText').style.textAlign='center'">C</button>
+                        <button onclick="document.getElementById('scriptText').style.textAlign='left'">L</button>
+                    </div>
+                    <button id="btn-bluetooth" class="w-full text-xs">🔗 ربط جهاز تحكم</button>
+                </div>
+
+                <!-- Edit Text -->
+                <div class="control-group">
+                    <h4>النص</h4>
+                    <textarea id="input-text-area" class="w-full h-20 bg-gray-800 text-xs p-1" placeholder="اكتب النص هنا..."></textarea>
+                    <button id="btn-update-text" class="w-full mt-1 bg-green-700">تحديث النص</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts Implementation -->
+    <script>
+        // ======================================================
+        // 1. js/camera.js
+        // ======================================================
+        class CameraManager {
+            constructor(videoElement) {
+                this.video = videoElement;
+                this.stream = null;
+                this.isFront = true;
+                this.isActive = false;
+            }
+
+            async toggleCamera() {
+                if (this.isActive) {
+                    this.stopCamera();
+                } else {
+                    await this.startCamera();
+                }
+            }
+
+            async startCamera() {
+                const constraints = {
+                    video: { 
+                        facingMode: this.isFront ? "user" : "environment",
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                };
+
+                try {
+                    this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+                    this.video.srcObject = this.stream;
+                    this.video.style.display = 'block';
+                    this.isActive = true;
+                    document.getElementById('btn-flip-cam').disabled = false;
+                    document.getElementById('btn-toggle-cam').innerText = "إيقاف الكاميرا";
+                } catch (err) {
+                    console.error("Camera Error:", err);
+                    alert("لا يمكن الوصول للكاميرا. تأكد من الأذونات.");
+                }
+            }
+
+            stopCamera() {
+                if (this.stream) {
+                    this.stream.getTracks().forEach(track => track.stop());
+                }
+                this.video.style.display = 'none';
+                this.isActive = false;
+                document.getElementById('btn-flip-cam').disabled = true;
+                document.getElementById('btn-toggle-cam').innerText = "تشغيل الكاميرا";
+            }
+
+            async flipCamera() {
+                this.isFront = !this.isFront;
+                this.stopCamera();
+                await this.startCamera();
+            }
+        }
+
+        // ======================================================
+        // 2. js/textScroll.js & 8. js/smartScroll.js
+        // ======================================================
+        class ScrollEngine {
+            constructor(containerId, textId) {
+                this.container = document.getElementById(containerId);
+                this.textElement = document.getElementById(textId);
+                this.isScrolling = false;
+                this.speed = 2; // Pixels per frame
+                this.animationId = null;
+                this.isSmartMode = false;
+            }
+
+            startScroll() {
+                if (this.isScrolling) return;
+                this.isScrolling = true;
+                this.animate();
+            }
+
+            stopScroll() {
+                this.isScrolling = false;
+                cancelAnimationFrame(this.animationId);
+            }
+
+            animate() {
+                if (!this.isScrolling) return;
+
+                if (!this.isSmartMode) {
+                    // Regular auto-scroll based on speed slider
+                    this.container.scrollTop += (this.speed * 0.5);
+                } 
+                
+                // Check if reached end
+                if (this.container.scrollTop + this.container.clientHeight >= this.container.scrollHeight) {
+                    this.stopScroll();
+                } else {
+                    this.animationId = requestAnimationFrame(() => this.animate());
+                }
+                
+                // Highlight word logic (Center of screen)
+                this.highlightCurrentWord();
+            }
+
+            setSpeed(val) {
+                this.speed = parseFloat(val);
+            }
+
+            // Logic to highlight word in the "Active Zone" (Middle of screen)
+            highlightCurrentWord() {
+                const guideY = this.container.scrollTop + (this.container.clientHeight / 2);
+                const words = this.textElement.getElementsByClassName('word');
+                
+                let activeFound = false;
+                for (let word of words) {
+                    // Simple collision detection
+                    const wordTop = word.offsetTop;
+                    const wordBottom = wordTop + word.offsetHeight;
+
+                    if (!activeFound && wordTop <= guideY && wordBottom >= guideY) {
+                        word.classList.add('active-word');
+                        activeFound = true;
+                    } else {
+                        word.classList.remove('active-word');
+                    }
+                }
+            }
+            
+            // For Voice/Smart Scroll: Nudge scroll down
+            nudgeScroll() {
+                this.container.scrollTop += 30; // Jump a bit when voice detected
+                this.highlightCurrentWord();
+            }
+
+            resetScroll() {
+                this.stopScroll();
+                this.container.scrollTop = 0;
+                this.highlightCurrentWord();
+            }
+        }
+
+        // ======================================================
+        // 3. js/textSize.js
+        // ======================================================
+        class TextSizeManager {
+            constructor(elementId) {
+                this.element = document.getElementById(elementId);
+                this.input = document.getElementById('font-size-input');
+                this.slider = document.getElementById('font-slider');
+                this.currentSize = 40;
+            }
+
+            updateSize(newSize) {
+                this.currentSize = parseInt(newSize);
+                this.element.style.fontSize = this.currentSize + 'px';
+                this.input.value = this.currentSize;
+                this.slider.value = this.currentSize;
+            }
+        }
+
+        // ======================================================
+        // 4. js/textMirror.js
+        // ======================================================
+        class MirrorManager {
+            constructor(elementId) {
+                this.element = document.getElementById(elementId);
+                this.x = false;
+                this.y = false;
+            }
+
+            toggleX() {
+                this.x = !this.x;
+                this.apply();
+            }
+
+            toggleY() {
+                this.y = !this.y;
+                this.apply();
+            }
+
+            apply() {
+                this.element.classList.remove('mirror-horizontal', 'mirror-vertical', 'mirror-both');
+                if (this.x && this.y) this.element.classList.add('mirror-both');
+                else if (this.x) this.element.classList.add('mirror-horizontal');
+                else if (this.y) this.element.classList.add('mirror-vertical');
+            }
+        }
+
+        // ======================================================
+        // 5. js/language.js
+        // ======================================================
+        class LanguageManager {
+            constructor(scrollEngine) {
+                this.currentLang = 'ar';
+                this.scrollEngine = scrollEngine;
+            }
+
+            setLanguage(lang) {
+                this.currentLang = lang;
+                const body = document.body;
+                const textDiv = document.getElementById('scriptText');
+                const ui = document.getElementById('ui-layer');
+
+                if (lang === 'ar' || lang === 'fa') {
+                    body.classList.remove('ltr');
+                    body.classList.add('rtl');
+                    textDiv.style.direction = 'rtl';
+                    ui.style.left = 'auto'; ui.style.right = '10px';
+                } else {
+                    body.classList.remove('rtl');
+                    body.classList.add('ltr');
+                    textDiv.style.direction = 'ltr';
+                    ui.style.right = 'auto'; ui.style.left = '10px';
+                }
+                
+                // Re-process text to wrap words in spans for highlighting
+                this.processText();
+            }
+
+            processText() {
+                // Wraps every word in a span for the highlighter
+                const textDiv = document.getElementById('scriptText');
+                // Save text only (remove existing spans)
+                const rawText = textDiv.innerText; 
+                
+                // Split by spaces but keep newlines
+                const words = rawText.split(/(\s+)/);
+                
+                textDiv.innerHTML = words.map(w => {
+                    if(w.trim().length > 0) return `<span class="word">${w}</span>`;
+                    return w;
+                }).join('');
+            }
+        }
+
+        // ======================================================
+        // 7. js/voiceTrack.js
+        // ======================================================
+        class VoiceTracker {
+            constructor(scrollEngine, langManager) {
+                this.scrollEngine = scrollEngine;
+                this.langManager = langManager;
+                this.recognition = null;
+                this.isListening = false;
+                this.init();
+            }
+
+            init() {
+                if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+                    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+                    this.recognition = new SpeechRecognition();
+                    this.recognition.continuous = true;
+                    this.recognition.interimResults = true;
+                } else {
+                    console.warn("Speech Recognition not supported in this browser.");
+                }
+            }
+
+            toggle(shouldListen) {
+                if (!this.recognition) return;
+                
+                if (shouldListen) {
+                    if (this.isListening) return; // Prevent double activation if already logic-active
+                    
+                    // Set language based on selection
+                    const langMap = {'ar': 'ar-SA', 'fa': 'fa-IR', 'en': 'en-US'};
+                    this.recognition.lang = langMap[this.langManager.currentLang];
+
+                    // Enable Engine Logic
+                    this.scrollEngine.isSmartMode = true; 
+                    this.scrollEngine.isScrolling = true; 
+                    this.scrollEngine.animate(); 
+                    
+                    this.isListening = true;
+
+                    this.recognition.onresult = (event) => {
+                        const lastResult = event.results[event.results.length - 1];
+                        if (lastResult.isFinal || lastResult[0].confidence > 0.5) {
+                            this.scrollEngine.nudgeScroll();
+                        }
+                    };
+                    
+                    this.recognition.onend = () => {
+                        if(this.isListening) {
+                            try {
+                                this.recognition.start(); // Restart if intended
+                            } catch (e) {
+                                // Ignore if already started
+                                console.log("Recognition restart skipped:", e.message);
+                            }
+                        }
+                    };
+
+                    // Safe Start
+                    try {
+                        this.recognition.start();
+                    } catch (e) {
+                        console.warn("Recognition start check:", e.message);
+                    }
+
+                } else {
+                    this.scrollEngine.isSmartMode = false;
+                    this.isListening = false;
+                    try {
+                        this.recognition.stop();
+                    } catch (e) {
+                        console.warn("Recognition stop check:", e.message);
+                    }
+                }
+            }
+        }
+
+        // ======================================================
+        // 9. js/timer.js
+        // ======================================================
+        class Timer {
+            async count321() {
+                const el = document.getElementById('countdown-overlay');
+                el.style.display = 'flex';
+                
+                const playBeep = () => { /* Optional beep */ };
+
+                for(let i=3; i>0; i--) {
+                    el.innerText = i;
+                    await new Promise(r => setTimeout(r, 1000));
+                }
+                
+                el.style.display = 'none';
+                return true;
+            }
+        }
+
+        // ======================================================
+        // 6. js/uiControls.js (Main Controller)
+        // ======================================================
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialize Modules
+            const cam = new CameraManager(document.getElementById('camera-feed'));
+            const scroll = new ScrollEngine('teleprompter-view', 'scriptText');
+            const textSize = new TextSizeManager('scriptText');
+            const mirror = new MirrorManager('scriptText');
+            const lang = new LanguageManager(scroll);
+            const voice = new VoiceTracker(scroll, lang);
+            const timer = new Timer();
+            
+            // UI Element Reference
+            const uiLayer = document.getElementById('ui-layer');
+
+            // Initial Setup
+            lang.setLanguage('ar');
+
+            // --- Event Listeners ---
+
+            // Camera
+            document.getElementById('btn-toggle-cam').onclick = () => cam.toggleCamera();
+            document.getElementById('btn-flip-cam').onclick = () => cam.flipCamera();
+
+            // Play/Stop
+            document.getElementById('btn-play').onclick = async (e) => {
+                // Prevent the click from bubbling up to document immediately
+                e.stopPropagation();
+
+                // Hide UI when starting
+                uiLayer.style.display = 'none';
+
+                const smartEnabled = document.getElementById('chk-smart-voice').checked;
+                
+                // Prevent starting if already scrolling to avoid double timers/states
+                if(scroll.isScrolling && !smartEnabled) return; 
+
+                await timer.count321();
+                
+                if (smartEnabled) {
+                    voice.toggle(true);
+                } else {
+                    scroll.startScroll();
+                }
+            };
+
+            document.getElementById('btn-stop').onclick = () => {
+                scroll.stopScroll();
+                voice.toggle(false);
+                uiLayer.style.display = 'flex'; // Show UI when stopped
+            };
+
+            // Reset Button Logic
+            document.getElementById('btn-reset').onclick = () => {
+                voice.toggle(false); // Turn off voice engine if on
+                scroll.resetScroll(); // Reset text to top
+                uiLayer.style.display = 'flex'; // Show UI
+            };
+
+            // Global Click/Touch to show UI
+            document.addEventListener('click', (e) => {
+                // If UI is hidden, touching anywhere shows it
+                if (uiLayer.style.display === 'none') {
+                    uiLayer.style.display = 'flex';
+                }
+            });
+
+            // Prevent clicks inside the UI from propagating to document
+            uiLayer.addEventListener('click', (e) => {
+                e.stopPropagation();
+            });
+
+            // Speed
+            document.getElementById('speed-slider').oninput = (e) => scroll.setSpeed(e.target.value);
+
+            // Text Size
+            document.getElementById('font-slider').oninput = (e) => textSize.updateSize(e.target.value);
+            document.getElementById('font-size-input').onchange = (e) => textSize.updateSize(e.target.value);
+            document.getElementById('btn-font-plus').onclick = () => textSize.updateSize(textSize.currentSize + 5);
+            document.getElementById('btn-font-minus').onclick = () => textSize.updateSize(textSize.currentSize - 5);
+
+            // Mirror
+            document.getElementById('btn-mirror-x').onclick = () => mirror.toggleX();
+            document.getElementById('btn-mirror-y').onclick = () => mirror.toggleY();
+
+            // Language
+            document.getElementById('lang-select').onchange = (e) => lang.setLanguage(e.target.value);
+
+            // Text Editing
+            document.getElementById('btn-update-text').onclick = () => {
+                const val = document.getElementById('input-text-area').value;
+                if(val) {
+                    document.getElementById('scriptText').innerText = val;
+                    lang.processText(); // Re-wrap spans
+                }
+            };
+            
+            // UI Toggle
+            document.getElementById('toggle-ui').onclick = () => {
+                document.getElementById('ui-layer').classList.toggle('minimized');
+            };
+
+            // Bluetooth Remote Simulation (Arrow Keys / Volume Keys often map to these)
+            document.addEventListener('keydown', (e) => {
+                if(e.code === 'Space' || e.code === 'Enter') {
+                    // Toggle Play/Pause logic could go here
+                     if(scroll.isScrolling) scroll.stopScroll();
+                     else scroll.startScroll();
+                }
+                if(e.code === 'ArrowUp') scroll.speed += 1;
+                if(e.code === 'ArrowDown') scroll.speed -= 1;
+            });
+        });
+
+    </script>
+</body>
+</html>
